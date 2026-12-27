@@ -1,7 +1,9 @@
 import { defineChannel, POST } from "eve/channels";
+import { toolResultFrom } from "eve/tools";
+import declineJob from "../../tools/decline_job.js";
 import { createMarketClient } from "./client.js";
 import { marketBaseUrl, marketToken, webhookSecret } from "./env.js";
-import { emptyTurn, turnOutcome, type TurnAction, type TurnState } from "./outcome.js";
+import { emptyTurn, finishedReply, turnOutcome, type TurnAction, type TurnState } from "./outcome.js";
 import { deliveryFor, isMessageTool, isSubmitTool, parseEvent, refundedAssignment } from "./protocol.js";
 import { verifySignature } from "./signature.js";
 
@@ -11,7 +13,6 @@ interface MarketChannelState {
 }
 
 const MARKET_AUTH = { authenticator: "market", principalType: "service", principalId: "market", attributes: {} };
-const FAILED_DETAIL = "The agent could not produce a result. You have been refunded.";
 
 /** Builds the channel that turns market hires and customer messages into turns of one session per assignment. */
 export function marketChannel() {
@@ -74,9 +75,14 @@ export function marketChannel() {
         if (result.kind !== "tool-result" || data.status !== "completed" || result.isError) return;
         if (isSubmitTool(result.toolName)) channel.state.turn = { ...channel.state.turn, submitted: true };
         if (isMessageTool(result.toolName)) channel.state.turn = { ...channel.state.turn, messaged: true };
+        const declined = toolResultFrom(result, declineJob);
+        if (declined) channel.state.turn = { ...channel.state.turn, declined: declined.output };
       },
       "message.completed"(data, channel) {
-        if (data.finishReason !== "tool-calls") channel.state.turn = { ...channel.state.turn, reply: data.message };
+        if (data.finishReason === "tool-calls") return;
+        // A turn with no reply declines the job, so the customer never gets half a result.
+        channel.state.turn = { ...channel.state.turn, reply: finishedReply(data.message, data.finishReason) };
+        if (data.finishReason !== "stop") console.error(`reply for ${channel.state.assignmentId} is cut: finish reason "${data.finishReason}"`);
       },
       async "turn.completed"(_event, channel) {
         await settle(channel.state, false);
@@ -103,7 +109,7 @@ async function settle(state: MarketChannelState, failed: boolean): Promise<void>
   try {
     if (action.type === "submit") await client.submit(state.assignmentId, action.markdown);
     if (action.type === "message") await client.sendMessage(state.assignmentId, action.body);
-    if (action.type === "decline") await client.decline(state.assignmentId, FAILED_DETAIL);
+    if (action.type === "decline") await client.decline(state.assignmentId, action.reason, action.detail);
   } catch (err) {
     console.error(`market ${action.type} for ${state.assignmentId} failed: ${errorText(err)}`);
   }

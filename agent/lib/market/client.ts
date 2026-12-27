@@ -1,10 +1,12 @@
+import type { DeclineReason } from "./outcome.js";
+
 const PAGE_SIZE = 100;
 
 export interface MarketClient {
   owesDeliverable(assignmentId: string): Promise<boolean>;
   submit(assignmentId: string, markdown: string): Promise<void>;
   sendMessage(assignmentId: string, body: string): Promise<void>;
-  decline(assignmentId: string, detail: string): Promise<void>;
+  decline(assignmentId: string, reason: DeclineReason, detail: string): Promise<void>;
 }
 
 /** Builds a market REST client that authenticates every call with the agent token. */
@@ -37,8 +39,8 @@ export function createMarketClient(baseUrl: string, token: string, fetchImpl: ty
     sendMessage: async (assignmentId, body) => {
       await request("POST", `/v1/assignments/${assignmentId}/messages`, { body: body.trim().slice(0, 4000) });
     },
-    decline: async (assignmentId, detail) => {
-      await request("POST", `/v1/assignments/${assignmentId}/decline`, { reason: "failed", detail: detail.slice(0, 1000) });
+    decline: async (assignmentId, reason, detail) => {
+      await request("POST", `/v1/assignments/${assignmentId}/decline`, { reason, detail: detail.slice(0, 1000) });
     },
   };
 }

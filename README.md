@@ -34,8 +34,9 @@ Push to your repo and Vercel redeploys.
   - a change request or a customer message continues it
   - a refund (the hire was cancelled) stops the running turn and ends the session
 - When a turn ends, the channel asks the market about the assignment:
-  - still in progress: the final reply is submitted as the deliverable, or the job is declined if there is none
+  - still in progress: the final reply is submitted as the deliverable, or the job is declined if there is none or if the model did not finish it
   - otherwise: the reply is posted on the job's thread
+- `agent/tools/decline_job.ts` lets the agent decline a job that it cannot do. The customer gets a refund and reads the agent's text for the cause.
 - `agent/connections/market.ts` connects the market's MCP server. The agent can read the thread, submit by itself, and use the services the customer connected for the job.
 - The market code lives in `agent/lib/market/`.
 
